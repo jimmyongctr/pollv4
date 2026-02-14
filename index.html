@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ClassPoll - Classroom Polling</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #0f172a; color: white; }
+        .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+        .hidden { display: none !important; }
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .btn { transition: all 0.2s; }
+        .btn:hover { transform: translateY(-1px); }
+        .bar { transition: width 0.5s ease-out; }
+        .loading { display: inline-block; width: 20px; height: 20px; border: 3px solid rgba(255,255,255,.3); border-radius: 50%; border-top-color: #fff; animation: spin 1s ease-in-out infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="min-h-screen p-4">
+
+    <!-- Mode Select -->
+    <div id="modeSelect" class="max-w-md mx-auto mt-20 text-center fade-in">
+        <h1 class="text-4xl font-bold mb-2">ClassPoll</h1>
+        <p class="text-slate-400 mb-8">Simple classroom polling - no sign-in required</p>
+        
+        <div class="space-y-4">
+            <button onclick="setMode('instructor')" class="btn w-full glass p-6 rounded-2xl text-left hover:bg-white/10">
+                <div class="text-2xl mb-2">👨‍🏫</div>
+                <div class="font-bold text-lg">Instructor</div>
+                <div class="text-sm text-slate-400">Create poll & see results</div>
+            </button>
+            
+            <button onclick="setMode('student')" class="btn w-full glass p-6 rounded-2xl text-left hover:bg-white/10">
+                <div class="text-2xl mb-2">🎓</div>
+                <div class="font-bold text-lg">Student</div>
+                <div class="text-sm text-slate-400">Join with 4-digit code</div>
+            </button>
+        </div>
+    </div>
+
+    <!-- Instructor View -->
+    <div id="instructorView" class="hidden max-w-4xl mx-auto fade-in">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-2xl font-bold">Instructor Panel</h2>
+            <button onclick="location.reload()" class="text-sm text-slate-400 hover:text-white">Exit</button>
+        </div>
+
+        <!-- Create Poll -->
+        <div id="createPanel" class="glass rounded-2xl p-6 mb-6">
+            <h3 class="font-bold mb-4 text-lg">Create New Poll</h3>
+            <input type="text" id="question" placeholder="Your question..." 
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 mb-4 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+            
+            <div id="options" class="space-y-2 mb-4">
+                <input type="text" placeholder="Option 1" class="option w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-white placeholder-slate-500">
+                <input type="text" placeholder="Option 2" class="option w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-white placeholder-slate-500">
+            </div>
+            
+            <button onclick="addOption()" class="w-full py-2 border border-dashed border-slate-600 rounded-xl text-slate-400 hover:border-slate-400 mb-4">+ Add Option</button>
+            
+            <button onclick="createPoll()" id="createBtn" class="btn w-full bg-indigo-600 hover:bg-indigo-500 font-bold py-3 rounded-xl flex items-center justify-center gap-2">
+                <span>Start Poll</span>
+            </button>
+        </div>
+
+        <!-- Active Poll -->
+        <div id="activePanel" class="hidden">
+            <div class="glass rounded-2xl p-6 mb-6">
+                <div class="flex justify-between items-start mb-4">
+                    <div>
+                        <div class="text-sm text-slate-400 mb-1">Passcode:</div>
+                        <div class="text-4xl font-mono font-bold text-indigo-400 tracking-widest" id="passcode">----</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-sm text-slate-400">Total Votes</div>
+                        <div class="text-2xl font-bold" id="voteCount">0</div>
+                    </div>
+                </div>
+                
+                <div class="bg-slate-800/50 rounded-lg p-3 mb-4">
+                    <div class="text-xs text-slate-500 mb-1">Student link:</div>
+                    <div class="flex gap-2">
+                        <input type="text" id="shareLink" readonly class="flex-1 bg-transparent text-sm text-slate-300 outline-none font-mono text-xs">
+                        <button onclick="copyLink()" class="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded transition">Copy</button>
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <button onclick="clearVotes()" class="flex-1 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm">Clear Votes</button>
+                    <button onclick="endPoll()" class="flex-1 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded-lg text-sm">End Poll</button>
+                </div>
+            </div>
+
+            <div class="glass rounded-2xl p-6">
+                <h3 class="font-bold mb-4 text-lg" id="displayQuestion">Question</h3>
+                <div id="results" class="space-y-3">
+                    <!-- Results injected here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Student View -->
+    <div id="studentView" class="hidden max-w-md mx-auto fade-in">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-2xl font-bold">Join Poll</h2>
+            <button onclick="location.reload()" class="text-sm text-slate-400 hover:text-white">Exit</button>
+        </div>
+
+        <!-- Join -->
+        <div id="joinPanel" class="glass rounded-2xl p-6">
+            <p class="text-slate-400 mb-4 text-center">Enter 4-digit passcode from instructor</p>
+            
+            <div class="flex justify-center gap-2 mb-6">
+                <input type="text" maxlength="1" class="code-input w-14 h-16 text-center text-2xl bg-slate-800 border-2 border-slate-700 rounded-xl focus:border-emerald-500 focus:outline-none uppercase" onkeyup="nextBox(this, 0)">
+                <input type="text" maxlength="1" class="code-input w-14 h-16 text-center text-2xl bg-slate-800 border-2 border-slate-700 rounded-xl focus:border-emerald-500 focus:outline-none uppercase" onkeyup="nextBox(this, 1)">
+                <input type="text" maxlength="1" class="code-input w-14 h-16 text-center text-2xl bg-slate-800 border-2 border-slate-700 rounded-xl focus:border-emerald-500 focus:outline-none uppercase" onkeyup="nextBox(this, 2)">
+                <input type="text" maxlength="1" class="code-input w-14 h-16 text-center text-2xl bg-slate-800 border-2 border-slate-700 rounded-xl focus:border-emerald-500 focus:outline-none uppercase" onkeyup="nextBox(this, 3)">
+            </div>
+            
+            <button onclick="joinPoll()" id="joinBtn" class="btn w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-3 rounded-xl mb-4">Join</button>
+            
+            <div id="joinError" class="text-red-400 text-sm text-center hidden">Invalid passcode. Check with instructor.</div>
+        </div>
+
+        <!-- Vote -->
+        <div id="votePanel" class="hidden glass rounded-2xl p-6">
+            <div class="text-emerald-400 text-sm mb-2">✓ Connected to <span id="sessionCode" class="font-mono font-bold"></span></div>
+            <h3 class="font-bold text-xl mb-6" id="studentQuestion">Question</h3>
+            <div id="voteOptions" class="space-y-3"></div>
+        </div>
+
+        <!-- Results -->
+        <div id="resultPanel" class="hidden glass rounded-2xl p-6">
+            <h3 class="font-bold text-lg mb-4 text-center">Live Results</h3>
+            <div id="studentResults" class="space-y-3 mb-4"></div>
+            <button onclick="changeVote()" class="w-full py-2 border border-slate-600 rounded-lg text-slate-400 hover:border-emerald-500 hover:text-emerald-400 text-sm">Change Vote</button>
+        </div>
+    </div>
+
+    <script>
+        // Firebase configuration - using a demo project (replace with your own for production)
+        const firebaseConfig = {
+            apiKey: "AIzaSyDemoKeyForClassPoll123456789",
+            authDomain: "classpoll-demo.firebaseapp.com",
+            databaseURL: "https://classpoll-demo-default-rtdb.firebaseio.com",
+            projectId: "classpoll-demo",
+            storageBucket: "classpoll-demo.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:abcdef123456"
+        };
+
+        // Initialize Firebase
+        let app, db;
+        try {
+            app = firebase.initializeApp(firebaseConfig);
+            db = firebase.database();
+        } catch (e) {
+            console.error("Firebase init failed", e);
+        }
+
+        let mode = null;
+        let passcode = null;
+        let pollRef = null;
+        let myVote = null;
+        let unsubscribe = null;
+
+        function setMode(m) {
+            mode = m;
+            document.getElementById('modeSelect').classList.add('hidden');
+            document.getElementById(m + 'View').classList.remove('hidden');
+            
+            // Check URL for code
+            const url = new URL(window.location.href);
+            const code = url.searchParams.get('code');
+            if (m === 'student' && code && code.length === 4) {
+                const inputs = document.querySelectorAll('.code-input');
+                code.split('').forEach((c, i) => { if(inputs[i]) inputs[i].value = c; });
+                setTimeout(joinPoll, 300);
+            }
+        }
+
+        function addOption() {
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.placeholder = 'Option ' + (document.querySelectorAll('.option').length + 1);
+            input.className = 'option w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-white placeholder-slate-500 mb-2';
+            document.getElementById('options').appendChild(input);
+        }
+
+        async function createPoll() {
+            const q = document.getElementById('question').value.trim();
+            const opts = Array.from(document.querySelectorAll('.option')).map((o, i) => ({
+                id: i, text: o.value.trim() || `Option ${i+1}`, votes: 0
+            })).filter(o => o.text);
+
+            if (!q || opts.length < 2) {
+                alert('Enter question and at least 2 options');
+                return;
+            }
+
+            // Generate passcode
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            passcode = '';
+            for (let i = 0; i < 4; i++) passcode += chars[Math.floor(Math.random() * chars.length)];
+
+            const pollData = {
+                question: q,
+                options: opts,
+                active: true,
+                created: Date.now(),
+                totalVotes: 0
+            };
+
+            // Save to Firebase
+            try {
+                await db.ref('polls/' + passcode).set(pollData);
+                showActivePanel();
+                listenToPoll();
+            } catch (e) {
+                alert('Error creating poll: ' + e.message);
+            }
+        }
+
+        function showActivePanel() {
+            document.getElementById('createPanel').classList.add('hidden');
+            document.getElementById('activePanel').classList.remove('hidden');
+            document.getElementById('passcode').textContent = passcode;
+            
+            const link = window.location.origin + window.location.pathname + '?code=' + passcode;
+            document.getElementById('shareLink').value = link;
+        }
+
+        function copyLink() {
+            const input = document.getElementById('shareLink');
+            input.select();
+            document.execCommand('copy');
+            event.target.textContent = 'Copied!';
+            setTimeout(() => event.target.textContent = 'Copy', 2000);
+        }
+
+        function listenToPoll() {
+            if (unsubscribe) unsubscribe();
+            
+            pollRef = db.ref('polls/' + passcode);
+            unsubscribe = pollRef.on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    updateDisplay(data);
+                }
+            });
+        }
+
+        function updateDisplay(data) {
+            document.getElementById('voteCount').textContent = data.totalVotes || 0;
+            document.getElementById('displayQuestion').textContent = data.question;
+            
+            const container = document.getElementById('results');
+            container.innerHTML = '';
+            
+            const max = Math.max(...data.options.map(o => o.votes), 1);
+            
+            data.options.forEach((opt, idx) => {
+                const pct = data.totalVotes > 0 ? ((opt.votes / data.totalVotes) * 100).toFixed(1) : 0;
+                const width = (opt.votes / max) * 100;
+                
+                const div = document.createElement('div');
+                div.innerHTML = `
+                    <div class="flex justify-between mb-1">
+                        <span class="font-medium">${opt.text}</span>
+                        <span class="font-bold">${pct}%</span>
+                    </div>
+                    <div class="h-10 bg-slate-800 rounded-lg overflow-hidden relative">
+                        <div class="bar absolute h-full bg-indigo-600" style="width: ${width}%"></div>
+                        <div class="absolute inset-0 flex items-center px-3">
+                            <span class="font-bold text-sm drop-shadow">${opt.votes} votes</span>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        async function joinPoll() {
+            const inputs = document.querySelectorAll('.code-input');
+            const code = Array.from(inputs).map(i => i.value.toUpperCase()).join('');
+            
+            if (code.length !== 4) {
+                showJoinError();
+                return;
+            }
+
+            passcode = code;
+            document.getElementById('joinBtn').innerHTML = '<span class="loading"></span>';
+            
+            // Check if poll exists
+            try {
+                const snapshot = await db.ref('polls/' + code).once('value');
+                const data = snapshot.val();
+                
+                if (data && data.active) {
+                    showVotePanel(data);
+                    listenToPollStudent();
+                } else {
+                    showJoinError();
+                    document.getElementById('joinBtn').textContent = 'Join';
+                }
+            } catch (e) {
+                showJoinError();
+                document.getElementById('joinBtn').textContent = 'Join';
+            }
+        }
+
+        function showJoinError() {
+            const err = document.getElementById('joinError');
+            err.classList.remove('hidden');
+            setTimeout(() => err.classList.add('hidden'), 3000);
+        }
+
+        function showVotePanel(data) {
+            document.getElementById('joinPanel').classList.add('hidden');
+            document.getElementById('votePanel').classList.remove('hidden');
+            document.getElementById('sessionCode').textContent = passcode;
+            document.getElementById('studentQuestion').textContent = data.question;
+            
+            const container = document.getElementById('voteOptions');
+            container.innerHTML = '';
+            data.options.forEach((opt, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'btn w-full p-4 bg-slate-800 hover:bg-emerald-600 border border-slate-700 rounded-xl text-left font-medium transition-colors';
+                btn.textContent = opt.text;
+                btn.onclick = () => submitVote(i);
+                container.appendChild(btn);
+            });
+        }
+
+        async function submitVote(optionIndex) {
+            if (myVote !== null) return;
+            
+            myVote = optionIndex;
+            
+            // Update Firebase
+            const updates = {};
+            updates[`polls/${passcode}/options/${optionIndex}/votes`] = firebase.database.ServerValue.increment(1);
+            updates[`polls/${passcode}/totalVotes`] = firebase.database.ServerValue.increment(1);
+            
+            try {
+                await db.ref().update(updates);
+                document.getElementById('votePanel').classList.add('hidden');
+                document.getElementById('resultPanel').classList.remove('hidden');
+            } catch (e) {
+                console.error(e);
+                myVote = null;
+            }
+        }
+
+        function listenToPollStudent() {
+            if (unsubscribe) unsubscribe();
+            
+            pollRef = db.ref('polls/' + passcode);
+            unsubscribe = pollRef.on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data && myVote !== null) {
+                    updateStudentResults(data);
+                }
+            });
+        }
+
+        function updateStudentResults(data) {
+            const container = document.getElementById('studentResults');
+            container.innerHTML = '';
+            
+            data.options.forEach((opt, i) => {
+                const isMine = i === myVote;
+                const pct = data.totalVotes > 0 ? ((opt.votes / data.totalVotes) * 100).toFixed(1) : 0;
+                
+                const div = document.createElement('div');
+                div.className = `p-3 rounded-lg border ${isMine ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-700 bg-slate-800/50'}`;
+                div.innerHTML = `
+                    <div class="flex justify-between mb-1">
+                        <span class="${isMine ? 'text-emerald-400 font-bold' : ''}">${opt.text} ${isMine ? '✓' : ''}</span>
+                        <span class="font-bold">${pct}%</span>
+                    </div>
+                    <div class="h-2 bg-slate-700 rounded-full overflow-hidden">
+                        <div class="h-full ${isMine ? 'bg-emerald-500' : 'bg-slate-500'} bar" style="width: ${pct}%"></div>
+                    </div>
+                    <div class="text-xs text-slate-400 mt-1">${opt.votes} votes</div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        async function changeVote() {
+            if (myVote === null) return;
+            
+            // Remove old vote
+            const updates = {};
+            updates[`polls/${passcode}/options/${myVote}/votes`] = firebase.database.ServerValue.increment(-1);
+            updates[`polls/${passcode}/totalVotes`] = firebase.database.ServerValue.increment(-1);
+            
+            try {
+                await db.ref().update(updates);
+                myVote = null;
+                document.getElementById('resultPanel').classList.add('hidden');
+                document.getElementById('votePanel').classList.remove('hidden');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        async function clearVotes() {
+            if (!passcode) return;
+            const updates = {};
+            updates[`polls/${passcode}/totalVotes`] = 0;
+            // Reset all options
+            const snapshot = await db.ref('polls/' + passcode).once('value');
+            const data = snapshot.val();
+            if (data) {
+                data.options.forEach((opt, idx) => {
+                    updates[`polls/${passcode}/options/${idx}/votes`] = 0;
+                });
+                await db.ref().update(updates);
+            }
+        }
+
+        async function endPoll() {
+            if (!passcode) return;
+            await db.ref('polls/' + passcode + '/active').set(false);
+            if (unsubscribe) unsubscribe();
+            alert('Poll ended');
+        }
+
+        function nextBox(input, idx) {
+            input.value = input.value.toUpperCase();
+            const boxes = document.querySelectorAll('.code-input');
+            if (input.value && idx < 3) boxes[idx + 1].focus();
+        }
+
+        // Cleanup on page unload
+        window.onbeforeunload = () => {
+            if (unsubscribe) unsubscribe();
+        };
+    </script>
+</body>
+</html>
